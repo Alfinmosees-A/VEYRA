@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VEYRA — Reality, Reconstructed.</title>
+  <meta name="description" content="VEYRA — AI Spatial Reconstruction Engine: Converting monocular video into navigable 3D environments and objects." />
+  <link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg" />
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Stylesheet -->
+  <link rel="stylesheet" href="/static/css/main.css" />
+
+  <!-- Three.js + OrbitControls + GLTFLoader (Global Builds) -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.145.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.145.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.145.0/examples/js/loaders/GLTFLoader.js"></script>
+</head>
+<body>
+  <div id="app-shell">
+    <!-- ====================================================================
+         Header Bar
+         ==================================================================== -->
+    <header id="app-header">
+      <div class="brand-section">
+        <div class="logo-badge">
+          <img src="/static/assets/veyra-icon.svg" class="logo-icon-svg" alt="VEYRA" width="26" height="26" />
+          <span class="logo-title">VEYRA</span>
+          <span class="logo-version">v1.0</span>
+        </div>
+        <div class="brand-divider"></div>
+        <div class="brand-subtitle">Reality, Reconstructed.</div>
+      </div>
+
+      <!-- Telemetry Status Pills -->
+      <div class="header-telemetry">
+        <div class="status-pill" id="pill-backend">
+          <span class="status-dot online" id="indicator-backend-dot"></span>
+          <span>BACKEND ONLINE</span>
+        </div>
+        <div class="status-pill" id="pill-gpu">
+          <span class="status-dot" id="indicator-gpu-dot"></span>
+          <span id="indicator-gpu-text">DETECTING GPU...</span>
+        </div>
+        <div class="status-pill" id="pill-cuda">
+          <span class="status-dot" id="indicator-cuda-dot"></span>
+          <span id="indicator-cuda-text">CUDA CHECK...</span>
+        </div>
+      </div>
+
+      <!-- Header Actions -->
+      <div class="header-actions">
+        <button class="btn btn-subtle" id="btn-load-sample">
+          ✨ Load Reconstructed Scene
+        </button>
+        <button class="btn btn-subtle" id="btn-nav-about">
+          ℹ️ About VEYRA
+        </button>
+        <button class="btn btn-subtle" id="btn-nav-roadmap">
+          🗺️ Research Roadmap
+        </button>
+        <button class="btn btn-subtle" id="btn-nav-docs">
+          📖 Docs
+        </button>
+        <button class="btn btn-subtle" id="btn-new-reconstruction">
+          🔄 Reset / New Video
+        </button>
+      </div>
+    </header>
+
+    <!-- ====================================================================
+         Main Workspace
+         ==================================================================== -->
+    <main id="workspace">
+      <!-- ------------------------------------------------------------------
+           Left Panel: Video Ingestion & Configuration
+           ------------------------------------------------------------------ -->
+      <section class="workspace-panel" id="panel-input">
+        <div class="panel-header">
+          <span class="panel-title">
+            <span class="panel-title-icon">📹</span>
+            01 Video & Parameters
+          </span>
+        </div>
+
+        <div class="panel-content">
+          <!-- Dropzone -->
+          <div class="upload-dropzone" id="upload-dropzone" role="button" tabindex="0" title="Click to browse video or drag and drop">
+            <div class="dropzone-icon">📥</div>
+            <div class="dropzone-text">Drag & Drop Video or Browse</div>
+            <div class="dropzone-subtext">MP4, MOV, AVI, MKV, WEBM (Max 500 MB)</div>
+            <button type="button" class="btn btn-subtle" id="btn-browse-file" style="margin-top: 8px; font-size: 11px; padding: 4px 12px; pointer-events: auto;">
+              📁 Select Video File
+            </button>
+            <input type="file" id="video-file-input" accept=".mp4,.mov,.avi,.mkv,.webm" style="display: none;" />
+          </div>
+
+          <!-- Video Metadata Card (Visible after selection) -->
+          <div class="video-card" id="video-metadata-card" style="display: none;">
+            <img class="video-thumb-preview" id="meta-thumbnail" src="" alt="Thumbnail" />
+            <div class="video-info-list">
+              <div class="video-info-filename" id="meta-filename">input.mp4</div>
+              <div class="video-meta-pills">
+                <span class="meta-pill" id="meta-res">1920x1080</span>
+                <span class="meta-pill" id="meta-duration">0s</span>
+                <span class="meta-pill" id="meta-size">0 MB</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Reconstruction Mode Selector -->
+          <div class="form-group">
+            <label class="form-label">Reconstruction Mode</label>
+            <div class="mode-toggle">
+              <button type="button" class="mode-btn active" id="mode-btn-env">
+                🌐 Environment (Total Scene)
+              </button>
+              <button type="button" class="mode-btn" id="mode-btn-obj">
+                🎯 Target Object
+              </button>
+            </div>
+          </div>
+
+          <!-- Target Object Input (Shown only in object mode) -->
+          <div class="form-group" id="target-object-group" style="display: none;">
+            <label class="form-label" for="target-object-input">
+              <span>Target Object Class</span>
+              <span style="font-weight: 400; text-transform: none; color: var(--text-dim);">(Leave empty for auto)</span>
+            </label>
+            <input type="text" class="form-input" id="target-object-input" placeholder="e.g. car, chair, bottle, person, tree" />
+          </div>
+
+          <!-- Basic Settings -->
+          <div class="form-group">
+            <div class="form-label">
+              <span>Maximum Frames</span>
+              <span class="mono" id="val-max-frames">60</span>
+            </div>
+            <div class="slider-row">
+              <input type="range" id="slider-max-frames" min="15" max="150" value="60" step="5" />
+            </div>
+          </div>
+
+          <div class="form-group">
+            <div class="form-label">
+              <span>Max Frame Resolution</span>
+              <span class="mono" id="val-max-side">1280</span>
+            </div>
+            <div class="slider-row">
+              <input type="range" id="slider-max-side" min="640" max="1920" value="1280" step="160" />
+            </div>
+          </div>
+
+          <!-- Advanced Settings Accordion -->
+          <div class="settings-accordion">
+            <div class="accordion-header" id="accordion-header">
+              <span>Advanced Reconstruction Parameters</span>
+              <span class="accordion-arrow">▶</span>
+            </div>
+            <div class="accordion-content" id="accordion-content" style="display: none;">
+              <div class="form-group">
+                <div class="form-label">
+                  <span>Spatial Voxel Size (m)</span>
+                  <span class="mono" id="val-voxel-size">0.020</span>
+                </div>
+                <div class="slider-row">
+                  <input type="range" id="slider-voxel-size" min="0.005" max="0.10" value="0.02" step="0.005" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <div class="form-label">
+                  <span>Poisson Reconstruction Depth</span>
+                  <span class="mono" id="val-poisson">9</span>
+                </div>
+                <div class="slider-row">
+                  <input type="range" id="slider-poisson" min="7" max="11" value="9" step="1" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <div class="form-label">
+                  <span>Min Segmentation Confidence</span>
+                  <span class="mono" id="val-conf">0.30</span>
+                </div>
+                <div class="slider-row">
+                  <input type="range" id="slider-conf" min="0.15" max="0.85" value="0.30" step="0.05" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <div class="form-label">
+                  <span>Near Depth Bound (m)</span>
+                  <span class="mono" id="val-near-depth">0.3</span>
+                </div>
+                <div class="slider-row">
+                  <input type="range" id="slider-near-depth" min="0.1" max="2.0" value="0.3" step="0.1" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <div class="form-label">
+                  <span>Far Depth Bound (m)</span>
+                  <span class="mono" id="val-far-depth">35.0</span>
+                </div>
+                <div class="slider-row">
+                  <input type="range" id="slider-far-depth" min="5.0" max="150.0" value="35.0" step="5.0" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Action Buttons -->
+          <div style="margin-top: auto; display: flex; flex-direction: column; gap: 8px;">
+            <button class="btn btn-start" id="btn-start-reconstruction" disabled>
+              START RECONSTRUCTION
+            </button>
+            <button class="btn btn-danger" id="btn-cancel-reconstruction" style="display: none; width: 100%;">
+              ✕ Cancel Processing
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ------------------------------------------------------------------
+           Right Panel: Live Pipeline Execution, Diagnostics & 3D Model Prompt
+           ------------------------------------------------------------------ -->
+      <section class="workspace-panel" id="panel-pipeline" style="border-right: none;">
+        <div class="panel-header">
+          <span class="panel-title">
+            <span class="panel-title-icon">⚡</span>
+            02 Live Pipeline Progress & Model Result
+          </span>
+          <span class="mono" id="pipeline-elapsed-time" style="color: var(--text-code); font-size: 11px;">00:00</span>
+        </div>
+
+        <div class="panel-content">
+          <!-- Active Stage Card -->
+          <div class="active-stage-card" id="active-stage-card">
+            <div class="active-stage-header">
+              <span class="active-stage-title">System Ready</span>
+              <span class="mono active-stage-pct" style="font-size: 13px; font-weight: 700; color: var(--accent-cyan);">0%</span>
+            </div>
+            <div class="progress-bar-container">
+              <div class="progress-bar-fill"></div>
+            </div>
+            <div class="active-stage-msg">Upload a video to begin VEYRA 3D reconstruction.</div>
+          </div>
+
+          <!-- 3D MODEL READY CARD (Prominent Call-to-Action) -->
+          <div class="model-ready-card" id="model-ready-card" style="display: none;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span style="font-size: 18px;">✨</span>
+                <div>
+                  <div style="font-size: 14px; font-weight: 800; color: #fff; letter-spacing: 0.5px;">3D MODEL READY</div>
+                  <div style="font-size: 11px; color: var(--text-secondary);">High-fidelity mesh & texture generated successfully</div>
+                </div>
+              </div>
+              <span class="status-pill mono" id="model-ready-status" style="background: rgba(63, 185, 80, 0.15); color: var(--accent-green); border-color: rgba(63, 185, 80, 0.4); font-weight: 700;">
+                PASS • 75.4
+              </span>
+            </div>
+
+            <!-- Model Summary Stats Grid -->
+            <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; background: rgba(0,0,0,0.3); padding: 8px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-dim);">
+              <div>
+                <div style="font-size: 9.5px; text-transform: uppercase; color: var(--text-dim);">Vertices</div>
+                <div class="mono" id="summary-vertices" style="font-size: 12.5px; font-weight: 700; color: var(--text-main);">--</div>
+              </div>
+              <div>
+                <div style="font-size: 9.5px; text-transform: uppercase; color: var(--text-dim);">Triangles</div>
+                <div class="mono" id="summary-triangles" style="font-size: 12.5px; font-weight: 700; color: var(--text-main);">--</div>
+              </div>
+              <div>
+                <div style="font-size: 9.5px; text-transform: uppercase; color: var(--text-dim);">Format</div>
+                <div class="mono" style="font-size: 12.5px; font-weight: 700; color: var(--accent-cyan);">GLB</div>
+              </div>
+              <div>
+                <div style="font-size: 9.5px; text-transform: uppercase; color: var(--text-dim);">Clarity Score</div>
+                <div class="mono" id="summary-clarity" style="font-size: 12.5px; font-weight: 700; color: var(--accent-green);">--</div>
+              </div>
+            </div>
+
+            <!-- Compact Preview Box (Embedded 3D Preview) -->
+            <div class="compact-preview-box">
+              <div id="canvas-container-compact" style="width: 100%; height: 100%;"></div>
+              <div style="position: absolute; bottom: 8px; right: 10px; font-size: 10px; color: var(--text-dim); background: rgba(0,0,0,0.6); padding: 2px 6px; border-radius: 4px; pointer-events: none;">
+                Compact Preview
+              </div>
+            </div>
+
+            <!-- PROMINENT OPEN 3D MODEL BUTTON -->
+            <button class="btn-open-model" id="btn-open-3d-model">
+              <span>🚀</span> OPEN 3D MODEL IN FULL VIEWER
+            </button>
+
+            <!-- Quick Downloads in Card -->
+            <div style="display: flex; gap: 8px; justify-content: space-between;">
+              <button class="btn btn-subtle" id="card-dl-glb" style="flex: 1; font-size: 11px;">📦 GLB</button>
+              <button class="btn btn-subtle" id="card-dl-obj" style="flex: 1; font-size: 11px;">📐 OBJ</button>
+              <button class="btn btn-subtle" id="card-dl-ply" style="flex: 1; font-size: 11px;">☁️ PLY</button>
+            </div>
+          </div>
+
+          <!-- 8 Pipeline Stages Visualizer List -->
+          <div class="pipeline-stepper" id="pipeline-stages-list"></div>
+
+          <!-- Real-Time Reconstruction Telemetry Grid -->
+          <div style="margin-top: 4px;">
+            <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; color: var(--text-dim); margin-bottom: 8px; letter-spacing: 0.5px;">
+              VEYRA Reconstruction Diagnostics
+            </div>
+            <div class="telemetry-grid">
+              <div class="telemetry-card">
+                <span class="telemetry-label">Frames Processed</span>
+                <span class="telemetry-val" id="tel-frames">N/A</span>
+              </div>
+              <div class="telemetry-card">
+                <span class="telemetry-label">Frames Segmented</span>
+                <span class="telemetry-val" id="tel-segmented">N/A</span>
+              </div>
+              <div class="telemetry-card">
+                <span class="telemetry-label">Seg Confidence</span>
+                <span class="telemetry-val" id="tel-confidence">N/A</span>
+              </div>
+              <div class="telemetry-card">
+                <span class="telemetry-label">Feature Matches</span>
+                <span class="telemetry-val" id="tel-matches">N/A</span>
+              </div>
+              <div class="telemetry-card">
+                <span class="telemetry-label">Fused Points</span>
+                <span class="telemetry-val" id="tel-points">N/A</span>
+              </div>
+              <div class="telemetry-card">
+                <span class="telemetry-label">Mesh Vertices</span>
+                <span class="telemetry-val" id="tel-vertices">N/A</span>
+              </div>
+              <div class="telemetry-card">
+                <span class="telemetry-label">Triangles</span>
+                <span class="telemetry-val" id="tel-triangles">N/A</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- ====================================================================
+         Bottom Drawer: Quality Report & Previews
+         ==================================================================== -->
+    <footer id="bottom-drawer">
+      <div class="drawer-tab-bar">
+        <div class="drawer-tabs">
+          <div class="drawer-tab active" id="tab-quality">📊 Quality Evaluation Report</div>
+          <div class="drawer-tab" id="tab-previews">📸 Turntable Previews (6 Views)</div>
+        </div>
+        <button class="btn btn-subtle" id="btn-toggle-drawer" style="padding: 2px 8px; font-size: 11px;">
+          ▼ Collapse
+        </button>
+      </div>
+
+      <!-- Tab Content: Quality -->
+      <div class="drawer-content" id="drawer-content-quality">
+        <div id="quality-report-view" style="width: 100%;">
+          <div style="color: var(--text-dim); font-size: 12px;">
+            Run a reconstruction or load a sample model to view detailed clarity diagnostics and detected issues.
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab Content: Previews Strip -->
+      <div class="drawer-content" id="drawer-content-previews" style="display: none;">
+        <div class="previews-strip" id="previews-gallery-strip">
+          <div style="color: var(--text-dim); font-size: 12px; padding: 20px;">
+            Multi-angle turntable inspection snapshots (0°, 60°, 120°, 180°, 240°, 300°) will appear here after reconstruction.
+          </div>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ====================================================================
+       Modals
+       ==================================================================== -->
+  <!-- About VEYRA Modal -->
+  <div class="modal-overlay" id="modal-about" style="display: none;">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <img src="/static/assets/veyra-icon.svg" width="20" height="20" alt="VEYRA" />
+          <span class="modal-title">About VEYRA</span>
+        </div>
+        <button class="btn btn-subtle btn-icon-only" onclick="document.getElementById('modal-about').style.display='none'">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="text-align: center; padding: 10px 0 16px;">
+          <img src="/static/assets/veyra-logo.svg" width="180" height="38" alt="VEYRA" style="margin-bottom: 8px;" />
+          <div style="font-size: 13px; font-weight: 700; color: var(--accent-cyan); letter-spacing: 0.5px;">AI Spatial Reconstruction Engine</div>
+        </div>
+        <p style="font-size: 13px; color: var(--text-main); line-height: 1.6;">
+          <strong>VEYRA</strong> is an AI-powered spatial reconstruction platform that converts visual data such as video into geometrically consistent 3D representations.
+        </p>
+        <p style="font-size: 12px; color: var(--text-secondary); margin-top: 10px; line-height: 1.5;">
+          Combining metric depth calibration, semantic instance segmentation, visual odometry tracking, and multi-view volumetric fusion, VEYRA transforms monocular recordings into production-ready 3D environment models and isolated semantic assets.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" onclick="document.getElementById('modal-about').style.display='none'">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Research Roadmap Modal -->
+  <div class="modal-overlay" id="modal-roadmap" style="display: none;">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <span class="modal-title">VEYRA Architecture: Current POC vs Research Roadmap</span>
+        <button class="btn btn-subtle btn-icon-only" id="close-roadmap">✕</button>
+      </div>
+      <div class="modal-body">
+        <div style="background: rgba(56, 139, 253, 0.1); border: 1px solid var(--border-accent); border-radius: var(--radius-sm); padding: 12px;">
+          <strong style="color: var(--accent-blue);">CURRENT WORKING POC:</strong>
+          <p style="margin-top: 4px; font-size: 12px;">
+            Monocular Video → Frame Sampling → YOLOv11 Instance Segmentation → Depth Anything V2 Dense Depth → RGB-D PnP Visual Odometry → 3D Voxel Fusion → Screened Poisson Surface Reconstruction → Multi-angle Matplotlib/Open3D Renders → Interactive WebGL Environment.
+          </p>
+        </div>
+
+        <div style="margin-top: 8px;">
+          <strong style="color: var(--accent-cyan);">RESEARCH ROADMAP & PLANNED UPGRADES:</strong>
+          <ul style="margin-top: 6px; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 12px;">
+            <li><strong>Robust Multi-View SLAM / COLMAP</strong>: Full bundle adjustment, loop closure, and dense stereo matching.</li>
+            <li><strong>Cross-Modal Alignment</strong>: Text-guided semantic grounding and open-vocabulary zero-shot 3D segmentation.</li>
+            <li><strong>Semantic-Geometric World Model</strong>: Hierarchical scene graph representation decomposing scenes into objects, surfaces, and affordances.</li>
+            <li><strong>Temporal Modeling & 4D Reconstruction</strong>: Dynamic scene decomposition separating static background from moving foreground objects over time.</li>
+            <li><strong>Adaptive Self-Correction</strong>: Closed-loop uncertainty estimation with targeted densification in occluded regions.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" onclick="document.getElementById('modal-roadmap').style.display='none'">Got it</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Documentation Modal -->
+  <div class="modal-overlay" id="modal-docs" style="display: none;">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <span class="modal-title">VEYRA Documentation & Capture Tips</span>
+        <button class="btn btn-subtle btn-icon-only" id="close-docs">✕</button>
+      </div>
+      <div class="modal-body">
+        <h4 style="color: var(--text-main);">Video Capture Best Practices</h4>
+        <ul style="padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px;">
+          <li><strong>Smooth Camera Motion</strong>: Move smoothly around the target object or walk steadily through the environment. Avoid rapid jerking or erratic movements.</li>
+          <li><strong>Viewpoint Diversity</strong>: Ensure at least 60° to 180° of viewpoint variation around objects for complete 3D surface recovery.</li>
+          <li><strong>Sufficient Lighting</strong>: Uniform, non-glaring lighting helps both Depth-Anything and SIFT feature matching.</li>
+          <li><strong>Avoid Extreme Motion Blur</strong>: High shutter speed / 30-60 FPS captures yield significantly better feature correspondences.</li>
+        </ul>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" onclick="document.getElementById('modal-docs').style.display='none'">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Error Diagnostics Modal -->
+  <div class="modal-overlay" id="modal-error" style="display: none;">
+    <div class="modal-dialog">
+      <div class="modal-header" style="border-bottom-color: rgba(248, 81, 73, 0.4);">
+        <span class="modal-title" style="color: var(--accent-red);" id="error-stage-title">Reconstruction Error</span>
+        <button class="btn btn-subtle btn-icon-only" onclick="document.getElementById('modal-error').style.display='none'">✕</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <div style="font-size: 11px; text-transform: uppercase; font-weight: 700; color: var(--text-dim);">WHAT HAPPENED</div>
+          <div id="error-what" style="color: var(--text-main); font-weight: 600; margin-top: 2px;">--</div>
+        </div>
+        <div>
+          <div style="font-size: 11px; text-transform: uppercase; font-weight: 700; color: var(--text-dim);">WHY</div>
+          <div id="error-why" style="color: var(--text-secondary); margin-top: 2px;">--</div>
+        </div>
+        <div>
+          <div style="font-size: 11px; text-transform: uppercase; font-weight: 700; color: var(--text-dim);">WHAT TO DO</div>
+          <div id="error-action" style="color: var(--accent-cyan); margin-top: 2px;">--</div>
+        </div>
+        <div style="margin-top: 6px;">
+          <button class="btn btn-subtle" onclick="const t = document.getElementById('error-traceback'); t.style.display = t.style.display === 'none' ? 'block' : 'none';" style="font-size: 11px; padding: 4px 8px;">
+            Toggle Technical Traceback
+          </button>
+          <pre id="error-traceback" class="mono" style="display: none; margin-top: 8px; font-size: 11px; background: #000; padding: 10px; border-radius: 4px; overflow-x: auto; color: #ff7b72; max-height: 180px;"></pre>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" onclick="document.getElementById('modal-error').style.display='none'">Dismiss</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Application Entry Module -->
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

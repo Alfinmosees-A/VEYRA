@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VEYRA — Dedicated 3D Model Viewer</title>
+  <meta name="description" content="Dedicated 3D Model Presentation Viewer for VEYRA Reconstructed Environments and Objects." />
+  <link rel="icon" type="image/svg+xml" href="/static/assets/favicon.svg" />
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Stylesheets -->
+  <link rel="stylesheet" href="/static/css/main.css" />
+
+  <!-- Three.js + OrbitControls + GLTFLoader (Global Builds) -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.145.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.145.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.145.0/examples/js/loaders/GLTFLoader.js"></script>
+
+  <style>
+    /* Dedicated 3D Viewer Layout (75-80% viewport / 20-25% inspector) */
+    #dedicated-app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: var(--bg-app);
+    }
+
+    #dedicated-header {
+      height: 52px;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--border-dim);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      flex-shrink: 0;
+      z-index: 50;
+    }
+
+    #dedicated-workspace {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      position: relative;
+    }
+
+    @media (max-width: 1100px) {
+      #dedicated-workspace {
+        grid-template-columns: 1fr 280px;
+      }
+    }
+
+    /* 3D Centerpiece Viewport */
+    #viewport-stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background: #070a12;
+      overflow: hidden;
+    }
+
+    #canvas-container-3d {
+      width: 100%;
+      height: 100%;
+      outline: none;
+    }
+
+    /* Floating Toolbar at Top of 3D Canvas */
+    .top-controls-bar {
+      position: absolute;
+      top: 16px;
+      left: 20px;
+      right: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 25;
+    }
+
+    .toolbar-group {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      background: var(--bg-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-md);
+      padding: 6px 10px;
+      pointer-events: auto;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .toolbar-btn {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: var(--text-secondary);
+      font-size: 11px;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--font-sans);
+      font-weight: 500;
+    }
+
+    .toolbar-btn:hover {
+      background: rgba(56, 139, 253, 0.2);
+      border-color: var(--accent-blue);
+      color: #fff;
+    }
+
+    .toolbar-btn.active {
+      background: #1f6feb;
+      border-color: #58a6ff;
+      color: #fff;
+    }
+
+    /* Bottom HUD Tip */
+    .nav-tip-hud {
+      position: absolute;
+      bottom: 20px;
+      left: 20px;
+      background: var(--bg-glass);
+      backdrop-filter: blur(14px);
+      border: 1px solid var(--border-dim);
+      border-radius: var(--radius-sm);
+      padding: 8px 12px;
+      font-size: 11px;
+      color: var(--text-dim);
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    /* Dedicated Right Inspector */
+    #dedicated-inspector {
+      background: var(--bg-panel);
+      border-left: 1px solid var(--border-dim);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 16px;
+      gap: 14px;
+      z-index: 30;
+    }
+
+    .dedicated-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-dim);
+      border-radius: var(--radius-md);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .dedicated-card-title {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.8px;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border-dim);
+      padding-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* Error Banner overlay */
+    #viewer-error-banner {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(18, 22, 34, 0.95);
+      border: 1px solid var(--accent-red);
+      border-radius: var(--radius-md);
+      padding: 24px;
+      max-width: 460px;
+      width: 90%;
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      z-index: 40;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
+    }
+  </style>
+</head>
+<body>
+  <div id="dedicated-app-shell">
+    <!-- Header -->
+    <header id="dedicated-header">
+      <div class="brand-section">
+        <a href="/" class="btn btn-subtle" id="btn-back-dashboard" style="text-decoration: none; color: var(--accent-blue);">
+          ← Back to Reconstruction Dashboard
+        </a>
+        <div class="brand-divider"></div>
+        <div class="logo-badge">
+          <img src="/static/assets/veyra-icon.svg" class="logo-icon-svg" alt="VEYRA" width="22" height="22" />
+          <span class="logo-title">VEYRA</span>
+          <span class="logo-version">3D VIEW</span>
+        </div>
+      </div>
+
+      <!-- Telemetry Status Badges -->
+      <div class="header-telemetry">
+        <div class="status-pill">
+          <span class="status-dot online"></span>
+          <span id="header-job-id">JOB: --</span>
+        </div>
+        <div class="status-pill">
+          <span class="status-dot online"></span>
+          <span>FORMAT: GLB 3D</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Workspace: 75% Viewport + 25% Inspector -->
+    <main id="dedicated-workspace">
+      <!-- 3D Centerpiece Viewport -->
+      <section id="viewport-stage">
+        <!-- 3D WebGL Canvas -->
+        <div id="canvas-container-3d"></div>
+
+        <!-- Top Controls Toolbar -->
+        <div class="top-controls-bar">
+          <!-- Left: Camera & Views -->
+          <div class="toolbar-group">
+            <button class="toolbar-btn" id="btn-fit" title="Fit Model to Screen">🎯 Fit Model</button>
+            <button class="toolbar-btn" id="btn-reset" title="Reset Orbit Camera">🔄 Reset</button>
+            <button class="toolbar-btn" id="btn-top" title="Top-Down Plan View">⬆️ Top-Down</button>
+            <div class="brand-divider" style="height: 16px; margin: 0 2px;"></div>
+            <!-- Modes -->
+            <button class="toolbar-btn active" id="btn-mode-textured" title="Textured View (Original PBR)">🎨 Textured</button>
+            <button class="toolbar-btn" id="btn-mode-inspection" title="Geometry Inspection (Neutral Gray Clay to Reveal Curvature & Depth)">🔬 Inspection</button>
+            <button class="toolbar-btn" id="btn-mode-solid" title="Solid Shaded View">⚪ Solid</button>
+            <button class="toolbar-btn" id="btn-mode-wireframe" title="Wireframe Mesh View">🕸️ Wireframe</button>
+          </div>
+
+          <!-- Right: Environment, Lighting, Helpers & Fullscreen -->
+          <div class="toolbar-group">
+            <button class="toolbar-btn" id="btn-light" title="Cycle Lighting Preset (Studio / Soft / Inspection)">💡 Preset: Studio</button>
+            <!-- BRIGHTNESS (EXPOSURE) SLIDER -->
+            <div style="display: flex; align-items: center; gap: 6px; padding: 0 6px; border-left: 1px solid rgba(255,255,255,0.12); margin-left: 2px;">
+              <span style="font-size: 10px; color: var(--text-secondary); font-weight: 600; letter-spacing: 0.4px;">BRIGHTNESS</span>
+              <input type="range" id="slider-light-intensity" min="0.40" max="1.20" step="0.05" value="0.75" style="width: 72px; height: 4px; accent-color: #388bfd; cursor: pointer;" title="Adjust Renderer Exposure (0.40x - 1.20x)" />
+              <span id="val-light-intensity" style="font-size: 10px; font-family: var(--font-mono); color: var(--accent-cyan); min-width: 32px;">0.75×</span>
+            </div>
+            <!-- CONTRAST SLIDER -->
+            <div style="display: flex; align-items: center; gap: 6px; padding: 0 6px; border-left: 1px solid rgba(255,255,255,0.12); margin-left: 2px;">
+              <span style="font-size: 10px; color: var(--text-secondary); font-weight: 600; letter-spacing: 0.4px;">CONTRAST</span>
+              <input type="range" id="slider-contrast" min="0.80" max="1.30" step="0.05" value="1.00" style="width: 65px; height: 4px; accent-color: #388bfd; cursor: pointer;" title="Adjust Surface Contrast (0.80x - 1.30x)" />
+              <span id="val-contrast" style="font-size: 10px; font-family: var(--font-mono); color: var(--accent-cyan); min-width: 32px;">1.00×</span>
+            </div>
+            <button class="toolbar-btn" id="btn-bg" title="Cycle Background Color">🎨 Background</button>
+            <button class="toolbar-btn active" id="btn-grid" title="Toggle Ground Grid">📐 Grid</button>
+            <button class="toolbar-btn" id="btn-axes" title="Toggle Coordinate Axes">🧭 Axes</button>
+            <button class="toolbar-btn" id="btn-rotate" title="Auto Rotate Model">💫 Auto-Rotate</button>
+            <button class="toolbar-btn" id="btn-walk" title="WASD Walkthrough Mode">🚶 Walk Mode</button>
+            <div class="brand-divider" style="height: 16px; margin: 0 2px;"></div>
+            <button class="toolbar-btn" id="btn-fullscreen" title="Toggle Fullscreen">⛶ Fullscreen</button>
+          </div>
+        </div>
+
+        <!-- Navigation Tips HUD -->
+        <div class="nav-tip-hud" id="nav-tip-hud">
+          <div><span class="key-kbd">Left Drag</span> Orbit | <span class="key-kbd">Right Drag</span> Pan | <span class="key-kbd">Scroll</span> Zoom</div>
+          <div><span class="key-kbd">W</span><span class="key-kbd">A</span><span class="key-kbd">S</span><span class="key-kbd">D</span> Move in Walk Mode | <span class="key-kbd">Space</span> Up | <span class="key-kbd">Shift</span> Down</div>
+        </div>
+
+        <!-- Loading Overlay -->
+        <div id="viewport-loader">
+          <div class="spinner-cube"></div>
+          <div style="font-size: 16px; font-weight: 700; color: var(--accent-cyan);" id="loader-title">Loading 3D Reconstruction...</div>
+          <div id="loader-subtext" style="font-size: 12px; color: var(--text-secondary);">Streaming WebGL geometry (GLB)</div>
+        </div>
+
+        <!-- Error Banner (Shown if loading fails) -->
+        <div id="viewer-error-banner">
+          <div style="font-size: 15px; font-weight: 700; color: var(--accent-red); display: flex; align-items: center; gap: 8px;">
+            <span>⚠️</span> 3D Model Loading Error
+          </div>
+          <div id="viewer-error-desc" style="font-size: 12.5px; color: var(--text-secondary); line-height: 1.5;">
+            Could not load the generated 3D model.
+          </div>
+          <div style="display: flex; gap: 10px; margin-top: 6px;">
+            <button class="btn btn-primary" id="btn-retry-load">🔄 Retry Loading</button>
+            <a href="/" class="btn btn-subtle" style="text-decoration: none;">Return to Dashboard</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Model Inspector -->
+      <aside id="dedicated-inspector">
+        <!-- MODEL GEOMETRY -->
+        <div class="dedicated-card">
+          <div class="dedicated-card-title">
+            <span>Model Geometry</span>
+            <span class="mono" style="color: var(--accent-cyan);">ACTUAL GLB</span>
+          </div>
+          <div class="inspector-row">
+            <span class="inspector-label">Format</span>
+            <span class="inspector-val mono">GLB (Binary glTF)</span>
+          </div>
+          <div class="inspector-row">
+            <span class="inspector-label">Vertices</span>
+            <span class="inspector-val mono" id="insp-vertices">--</span>
+          </div>
+          <div class="inspector-row">
+            <span class="inspector-label">Triangles</span>
+            <span class="inspector-val mono" id="insp-triangles">--</span>
+          </div>
+          <div class="inspector-row">
+            <span class="inspector-label">Bounding Box</span>
+            <span class="inspector-val mono" id="insp-bbox">--</span>
+          </div>
+          <div class="inspector-row">
+            <span class="inspector-label">File Size</span>
+            <span class="inspector-val mono" id="insp-filesize">--</span>
+          </div>
+        </div>
+
+        <!-- QUALITY -->
+        <div class="dedicated-card">
+          <div class="dedicated-card-title">
+            <span>Quality Diagnostics</span>
+            <span class="inspector-val mono" id="insp-status-badge" style="color: var(--accent-green);">PASS</span>
+          </div>
+          <div class="inspector-row">
+            <span class="inspector-label">POC Clarity Score</span>
+            <div class="score-badge-large">
+              <span class="score-num" id="insp-clarity-score">--</span>
+              <span class="score-denom">/100</span>
+            </div>
+          </div>
+          <div style="margin-top: 4px;">
+            <div style="display: flex; justify-content: space-between; font-size: 10px; color: var(--text-dim); margin-bottom: 2px;">
+              <span>Viewpoint Coverage</span>
+              <span class="mono" id="insp-coverage-pct">--</span>
+            </div>
+            <div class="score-bar"><div class="score-fill" id="insp-coverage-bar" style="width: 0%;"></div></div>
+          </div>
+          <div>
+            <div style="display: flex; justify-content: space-between; font-size: 10px; color: var(--text-dim); margin-bottom: 2px;">
+              <span>Geometry Density</span>
+              <span class="mono" id="insp-density-pct">--</span>
+            </div>
+            <div class="score-bar"><div class="score-fill" id="insp-density-bar" style="width: 0%; background: linear-gradient(90deg, #388bfd, #39c5bb);"></div></div>
+          </div>
+          <div class="inspector-row" style="margin-top: 4px;">
+            <span class="inspector-label">Feature Matches</span>
+            <span class="inspector-val mono" id="insp-matches">--</span>
+          </div>
+        </div>
+
+        <!-- SEMANTICS -->
+        <div class="dedicated-card">
+          <div class="dedicated-card-title">
+            <span>Semantic Extraction</span>
+          </div>
+          <div class="inspector-row">
+            <span class="inspector-label">Target Object</span>
+            <span class="inspector-val mono" id="insp-sem-target">--</span>
+          </div>
+          <div class="inspector-row">
+            <span class="inspector-label">Confidence</span>
+            <span class="inspector-val mono" id="insp-sem-conf">--</span>
+          </div>
+          <div class="inspector-row">
+            <span class="inspector-label">Frames Contributed</span>
+            <span class="inspector-val mono" id="insp-sem-frames">--</span>
+          </div>
+          <div class="inspector-row">
+            <span class="inspector-label">Detected Entities</span>
+            <span class="inspector-val mono" id="insp-sem-entities" style="color: var(--accent-cyan); font-size: 11px;">--</span>
+          </div>
+        </div>
+
+        <!-- DELIVERABLES DOWNLOADS -->
+        <div class="dedicated-card">
+          <div class="dedicated-card-title">
+            <span>Deliverables</span>
+          </div>
+          <div class="download-grid">
+            <button class="btn btn-download btn-primary" id="btn-dl-glb">
+              <span>📦</span> Download GLB (Binary 3D)
+            </button>
+            <button class="btn btn-download" id="btn-dl-obj">
+              <span>📐</span> Download OBJ (Mesh)
+            </button>
+            <button class="btn btn-download" id="btn-dl-ply">
+              <span>☁️</span> Download PLY (Point Cloud)
+            </button>
+            <button class="btn btn-download" id="btn-dl-report">
+              <span>📄</span> Download Report (JSON)
+            </button>
+          </div>
+        </div>
+
+        <!-- Previews Strip -->
+        <div class="dedicated-card">
+          <div class="dedicated-card-title">
+            <span>Multi-View Previews</span>
+          </div>
+          <div id="dedicated-previews-list" style="display: flex; gap: 8px; overflow-x: auto; padding: 4px 0;">
+            <span style="font-size: 11px; color: var(--text-dim);">Loading previews...</span>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- Dedicated Viewer Logic Module -->
+  <script type="module" src="/static/js/dedicated_viewer.js"></script>
+</body>
+</html>
